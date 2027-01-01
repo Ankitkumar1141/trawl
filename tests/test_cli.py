@@ -214,3 +214,14 @@ def test_cli_version_flag(tmp_path):
     result = run("--version", cwd=root)
     assert result.returncode == 0
     assert result.stdout.startswith("trawl ")
+
+
+def test_fail_fast_summary_does_not_count_skips_as_successes(tmp_path):
+    result = run(
+        "xargs", "--input", "-", "--concurrency", "1", "--fail-fast", "--quiet",
+        "--", sys.executable, "-c", "import sys; sys.exit(1)", "{}",
+        cwd=project(tmp_path), stdin_text="a\nb\nc\n",
+    )
+    assert result.returncode == 1
+    assert "0/3 ok" in result.stderr
+    assert "Skipped:" not in result.stderr

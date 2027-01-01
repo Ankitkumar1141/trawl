@@ -39,6 +39,11 @@ class Outcome:
     attempts: int = 0
     duration_ms: float = 0.0
 
+    @property
+    def skipped(self) -> bool:
+        """Only unattempted items can be marked skipped by the runner."""
+        return not self.ok and self.attempts == 0 and (self.error or {}).get("type") == "Skipped"
+
     def to_dict(self, include_value: bool = True) -> dict[str, Any]:
         data: dict[str, Any] = {
             "index": self.index,
@@ -57,14 +62,15 @@ class Outcome:
 class AggregateError(RuntimeError):
     """Raised by :meth:`Report.raise_if_failed` with every failure attached."""
 
-    def __init__(self, outcomes: Sequence[Outcome]) -> None:
+    def __init__(self, outcomes: Sequence[Outcome], *, skipped: int = 0) -> None:
         if not outcomes:
             raise ValueError("AggregateError requires at least one failed outcome")
         self.outcomes = list(outcomes)
         first = self.outcomes[0]
+        note = f" {skipped} skipped (not run);" if skipped else ""
         detail = first.error or {}
         super().__init__(
-            f"{len(self.outcomes)} of the batch failed; first: item {first.index} raised "
+            f"{len(self.outcomes)} of the batch failed;{note} first: item {first.index} raised "
             f"{detail.get('type', 'error')}: {detail.get('message', '')}"
         )
 
@@ -84,15 +90,11 @@ class Report:
 
     @property
     def failures(self) -> list[Outcome]:
-        return [outcome for outcome in self.outcomes if not outcome.ok]
+        return [outcome for outcome in self.outcomes if not outcome.ok and not outcome.skipped]
 
     @property
     def skipped(self) -> list[Outcome]:
-        return [
-            outcome
-            for outcome in self.outcomes
-            if not outcome.ok and (outcome.error or {}).get("type") == "Skipped"
-        ]
+        return [outcome for outcome in self.outcomes if outcome.skipped]
 
     @property
     def ok(self) -> bool:
@@ -103,17 +105,19 @@ class Report:
         return [outcome.value for outcome in self.outcomes]
 
     def raise_if_failed(self) -> None:
-        if self.failures:
-            raise AggregateError(self.failures)
+        if failures := self.failures:
+            raise AggregateError(failures, skipped=len(self.skipped))
 
     def to_dict(self, include_values: bool = True) -> dict[str, Any]:
+        """Count successful, failed and skipped items as disjoint groups."""
         failed = len(self.failures)
+        skipped = len(self.skipped)
         return {
             "ok": failed == 0,
             "total": self.total,
-            "succeeded": self.total - failed,
+            "succeeded": self.total - failed - skipped,
             "failed": failed,
-            "skipped": len(self.skipped),
+            "skipped": skipped,
             "duration_ms": self.duration_ms,
             "concurrency": self.concurrency,
             "stopped_early": self.stopped_early,
