@@ -15,7 +15,7 @@
 
 ---
 
-![trawl interactive live runner showing a completed batch with concurrency timeline and ordered outcomes](docs/ui-runner.png)
+![trawl interactive live runner showing a completed batch with concurrency timeline and ordered outcomes](https://raw.githubusercontent.com/Tuhin-SnapD/trawl/main/docs/ui-runner.png)
 
 `xargs` fires every line at once. `GNU parallel` brings its own syntax and streams raw stdout. **`trawl`** is the small, dependency-free tool for code, scripts, and CI pipelines that need answers as **structured data**:
 
@@ -44,7 +44,7 @@ It binds to `http://127.0.0.1:8765/` by default (no external services, no npm bu
 - **Live code generator** — copies the exact Python API, `trawl xargs`, or `trawl fan` command matching your current sliders.
 - **Dark & light themes** — with strict Content Security Policy headers and zero arbitrary command execution over HTTP.
 
-![trawl UI overview showing hero, core guarantees, and clickable execution pipeline diagram](docs/ui-overview.png)
+![trawl UI overview showing hero, core guarantees, and clickable execution pipeline diagram](https://raw.githubusercontent.com/Tuhin-SnapD/trawl/main/docs/ui-overview.png)
 
 | Flag | Default | Description |
 | --- | --- | --- |
@@ -401,4 +401,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/Tuhin-SnapD/trawl/blob/main/LICENSE).
