@@ -106,3 +106,35 @@ def test_ui_run_rejects_invalid_requests(ui_url):
     with pytest.raises(urllib.error.HTTPError) as caught:
         urllib.request.urlopen(req, timeout=5)
     assert caught.value.code == 400
+
+
+def test_idle_stream_sends_heartbeats_before_report(ui_url, monkeypatch):
+    from trawl import ui
+
+    release = threading.Event()
+    original = ui.map_items
+
+    def paused_batch(*args, **kwargs):
+        release.wait(timeout=3)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(ui, "map_items", paused_batch)
+    monkeypatch.setattr(ui, "SSE_HEARTBEAT_SECONDS", 0.02)
+    req = urllib.request.Request(
+        f"{ui_url}/api/run",
+        data=json.dumps({"preset": "checksums", "items": ["a"]}).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        try:
+            assert resp.readline() == b"event: meta\n"
+            assert resp.readline().startswith(b"data: ")
+            assert resp.readline() == b"\n"
+            for _ in range(2):
+                assert resp.readline() == b": keep-alive\n"
+                assert resp.readline() == b"\n"
+        finally:
+            release.set()
+        events = _parse_sse(resp.read().decode())
+    assert [name for name, _ in events[-2:]] == ["report", "done"]
+    assert events[-2][1]["ok"] is True

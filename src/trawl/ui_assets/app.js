@@ -486,12 +486,18 @@
       }
 
       const reader = response.body.getReader();
+      let receivedResult = false;
       const decoder = new TextDecoder();
       let buffer = "";
 
       while (true) {
         const { value, done } = await reader.read();
-        if (done) break;
+        if (done) {
+          if (!receivedResult && !controller.signal.aborted) {
+            throw new Error("Connection closed before the batch report arrived.");
+          }
+          break;
+        }
         buffer += decoder.decode(value, { stream: true });
         let boundary = buffer.indexOf("\n\n");
         while (boundary !== -1) {
@@ -505,6 +511,7 @@
           });
           if (dataLines.length) {
             handleSseMessage(eventName, JSON.parse(dataLines.join("\n")));
+            if (eventName === "report" || eventName === "error") receivedResult = true;
           }
           boundary = buffer.indexOf("\n\n");
         }
