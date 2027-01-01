@@ -221,6 +221,7 @@ for outcome in report.failures:
 ```
 
 - Non-zero exit codes are recorded as `CommandFailed` outcomes with `command`, `returncode`, `stdout`, and `stderr` preserved on `outcome.value`.
+- Each captured stream includes `stdout_chars` / `stderr_chars` (decoded characters before trimming) and `stdout_truncated` / `stderr_truncated` (whether any characters were discarded), including on timeout.
 - Failures from non-zero exits trigger `retries`, `backoff`, `fail_fast`, `max_failures`, and `retry`/`fail`/`finish` progress events identically to exceptions in `map_items`.
 - `TimeoutExpired` kills the child process via `subprocess.run` and preserves any captured partial output.
 - Subprocess output is decoded with `encoding="utf-8", errors="replace"` for consistent cross-platform behavior on Windows, macOS, and Linux.
