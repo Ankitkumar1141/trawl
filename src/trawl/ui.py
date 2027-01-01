@@ -409,6 +409,7 @@ class _TrawlUIHandler(BaseHTTPRequestHandler):
     server_version = f"trawl/{__version__}"
     protocol_version = "HTTP/1.1"
     run_slots = threading.BoundedSemaphore(MAX_ACTIVE_RUNS)
+    head_only = False
 
     def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
         return
@@ -425,7 +426,12 @@ class _TrawlUIHandler(BaseHTTPRequestHandler):
     def _send_json(self, status: int, payload: dict[str, Any]) -> None:
         body = json.dumps(payload, indent=2, default=str).encode("utf-8")
         self._send_headers(status, "application/json; charset=utf-8", len(body))
-        self.wfile.write(body)
+        if not self.head_only:
+            self.wfile.write(body)
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        self.head_only = True
+        self.do_GET()
 
     def do_GET(self) -> None:  # noqa: N802
         path = urlsplit(self.path).path
@@ -462,7 +468,8 @@ class _TrawlUIHandler(BaseHTTPRequestHandler):
                 return
             body = asset.read_bytes()
             self._send_headers(HTTPStatus.OK, content_type, len(body))
-            self.wfile.write(body)
+            if not self.head_only:
+                self.wfile.write(body)
             return
 
         self._send_json(HTTPStatus.NOT_FOUND, {"error": f"not found: {path}"})
