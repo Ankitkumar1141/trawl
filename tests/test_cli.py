@@ -214,3 +214,14 @@ def test_cli_version_flag(tmp_path):
     result = run("--version", cwd=root)
     assert result.returncode == 0
     assert result.stdout.startswith("trawl ")
+
+
+def test_fan_reports_search_root_for_unresolved_functions(tmp_path):
+    root = project(tmp_path)
+    for name in ("missing_trawl_module.work", "json.missing_attribute"):
+        result = run("fan", "--function", name, "--input", "-", cwd=root, stdin_text="[]")
+        assert result.returncode == 2
+        assert name in result.stderr
+        assert str(root.resolve()) in result.stderr
+        assert "Traceback" not in result.stderr
+        assert len(result.stderr.splitlines()) == 1
