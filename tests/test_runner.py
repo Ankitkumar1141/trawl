@@ -254,3 +254,34 @@ def test_user_exception_named_skipped_is_an_attempted_failure():
     report = map_items(task, [1])
     assert report.failures == report.outcomes
     assert not report.skipped
+
+
+@pytest.mark.parametrize("limit", [0, 3, 6, 10])
+@pytest.mark.parametrize("exit_code", [0, 3])
+def test_run_commands_reports_capture_truncation(limit, exit_code):
+    script = (
+        "import sys; sys.stdout.write('abcdef'); sys.stderr.write('xy'); "
+        f"sys.exit({exit_code})"
+    )
+    report = run_commands([[sys.executable, "-c", script]], capture_limit=limit)
+    value = report.outcomes[0].value
+    for stream, full in (("stdout", "abcdef"), ("stderr", "xy")):
+        assert value[stream] == (full[-limit:] if limit else "")
+        assert value[f"{stream}_chars"] == len(full)
+        assert value[f"{stream}_truncated"] is (len(full) > limit)
+
+
+def test_run_commands_reports_partial_timeout_truncation():
+    script = "import sys,time; sys.stdout.write('abcdef'); sys.stdout.flush(); time.sleep(5)"
+    report = run_commands(
+        [[sys.executable, "-c", script]],
+        capture_limit=3,
+        timeout=0.5,
+    )
+    outcome = report.outcomes[0]
+    assert outcome.error["type"] == "TimeoutExpired"
+    assert outcome.value["stdout"] == "def"
+    assert outcome.value["stdout_chars"] == 6
+    assert outcome.value["stdout_truncated"] is True
+    assert outcome.value["stderr_chars"] == 0
+    assert outcome.value["stderr_truncated"] is False
