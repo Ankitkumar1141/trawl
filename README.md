@@ -2,6 +2,8 @@
 
 # trawl
 
+[![ci](https://github.com/Tuhin-SnapD/trawl/actions/workflows/ci.yml/badge.svg)](https://github.com/Tuhin-SnapD/trawl/actions/workflows/ci.yml) · [![issues](https://img.shields.io/github/issues/Tuhin-SnapD/trawl)](https://github.com/Tuhin-SnapD/trawl/issues) · [![license](https://img.shields.io/github/license/Tuhin-SnapD/trawl)](https://github.com/Tuhin-SnapD/trawl/blob/main/LICENSE)
+
 **Bounded parallel fan-out for batch jobs — with per-task timeouts, reproducible retries, ordered results, a structured JSON report, and an interactive web UI.**
 
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab?logo=python&logoColor=white)
@@ -369,6 +371,10 @@ python examples/checksum_batch.py examples
 CI runs `ruff check .` and `pytest` across Python 3.10 through 3.13. The test suite runs cleanly on Windows, macOS, and Linux.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
+
+## Where to start
+
+New here? The [good first issues](https://github.com/Tuhin-SnapD/trawl/labels/good%20first%20issue) are each scoped to one file, and [CONTRIBUTING.md](CONTRIBUTING.md) has the two commands CI runs. Anything that looks wrong is worth an issue; the format in the existing ones (what happens, how to reproduce it, what you expected) makes it easy to act on.
 
 ## License
 
