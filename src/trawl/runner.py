@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import threading
 import time
 from collections.abc import Callable, Iterable, Sequence
@@ -57,6 +58,8 @@ class AggregateError(RuntimeError):
     """Raised by :meth:`Report.raise_if_failed` with every failure attached."""
 
     def __init__(self, outcomes: Sequence[Outcome]) -> None:
+        if not outcomes:
+            raise ValueError("AggregateError requires at least one failed outcome")
         self.outcomes = list(outcomes)
         first = self.outcomes[0]
         detail = first.error or {}
@@ -84,6 +87,14 @@ class Report:
         return [outcome for outcome in self.outcomes if not outcome.ok]
 
     @property
+    def skipped(self) -> list[Outcome]:
+        return [
+            outcome
+            for outcome in self.outcomes
+            if not outcome.ok and (outcome.error or {}).get("type") == "Skipped"
+        ]
+
+    @property
     def ok(self) -> bool:
         return not self.failures
 
@@ -96,11 +107,13 @@ class Report:
             raise AggregateError(self.failures)
 
     def to_dict(self, include_values: bool = True) -> dict[str, Any]:
+        failed = len(self.failures)
         return {
-            "ok": self.ok,
+            "ok": failed == 0,
             "total": self.total,
-            "succeeded": self.total - len(self.failures),
-            "failed": len(self.failures),
+            "succeeded": self.total - failed,
+            "failed": failed,
+            "skipped": len(self.skipped),
             "duration_ms": self.duration_ms,
             "concurrency": self.concurrency,
             "stopped_early": self.stopped_early,
@@ -110,6 +123,16 @@ class Report:
 
 class _AttemptTimeout(TimeoutError):
     """An attempt passed its timeout and we stopped waiting for it."""
+
+
+class _OutcomeFailure(RuntimeError):
+    """Internal failure that carries a structured outcome value back to the report."""
+
+    def __init__(self, value: Any, error_type: str, message: str) -> None:
+        super().__init__(message)
+        self.value = value
+        self.error_type = error_type
+        self.message = message
 
 
 def _call_with_timeout(fn: Callable[[Any], Any], item: Any, timeout: float | None) -> Any:
@@ -163,16 +186,24 @@ def map_items(
         raise ValueError("concurrency must be at least 1")
     if retries < 0:
         raise ValueError("retries cannot be negative")
+    if not math.isfinite(backoff) or backoff < 0:
+        raise ValueError("backoff must be a finite non-negative number")
+    if timeout is not None and (not math.isfinite(timeout) or timeout <= 0):
+        raise ValueError("timeout must be a positive finite number")
+    if max_failures is not None and max_failures < 1:
+        raise ValueError("max_failures must be at least 1")
 
     work = list(items)
-    outcomes: list[Outcome] = [None] * len(work)  # type: ignore[list-item]
+    outcomes: list[Outcome | None] = [None] * len(work)
     stop = threading.Event()
     failures = 0
     lock = threading.Lock()
+    event_lock = threading.Lock()
 
     def emit(event: Event) -> None:
         if on_event is not None:
-            on_event(event)
+            with event_lock:
+                on_event(event)
 
     def run_one(index: int, item: Any) -> None:
         nonlocal failures
@@ -181,9 +212,11 @@ def map_items(
         error: dict[str, str] | None = None
         value: Any = None
         ok = False
+        skipped = False
         while attempts <= retries:
             if stop.is_set():
                 if attempts == 0:
+                    skipped = True
                     error = {"type": "Skipped", "message": "not run: the batch stopped early"}
                 break
             attempts += 1
@@ -193,32 +226,42 @@ def map_items(
                 ok = True
                 error = None
                 break
-            except BaseException as exc:  # noqa: BLE001 - recorded per item
-                error = {"type": type(exc).__name__, "message": str(exc)}
+            except BaseException as exc:  # noqa: BLE001 - recorded per item unless fatal
+                if not isinstance(exc, Exception) and not isinstance(exc, retry_on):
+                    raise
+                if isinstance(exc, _OutcomeFailure):
+                    value = exc.value
+                    error = {"type": exc.error_type, "message": exc.message}
+                else:
+                    value = None
+                    error = {"type": type(exc).__name__, "message": str(exc)}
+                will_retry = (
+                    isinstance(exc, retry_on) and attempts <= retries and not stop.is_set()
+                )
                 emit(
                     Event(
-                        "retry" if attempts <= retries else "fail",
+                        "retry" if will_retry else "fail",
                         index,
                         attempts,
                         error["message"],
                     )
                 )
-                if not isinstance(exc, retry_on):
+                if not will_retry:
                     break
-                if attempts <= retries and backoff:
-                    time.sleep(backoff * attempts)
+                if backoff:
+                    stop.wait(backoff * attempts)
         outcome = Outcome(
             index=index,
             item=item,
             ok=ok,
-            value=value if ok else None,
+            value=value,
             error=error,
             attempts=attempts,
             duration_ms=round((time.perf_counter() - started) * 1000, 3),
         )
         outcomes[index] = outcome
         emit(Event("finish", index, attempts, None if ok else (error or {}).get("message")))
-        if not ok:
+        if not ok and not skipped:
             with lock:
                 failures += 1
                 reached_limit = max_failures is not None and failures >= max_failures
@@ -234,22 +277,33 @@ def map_items(
     duration_ms = round((time.perf_counter() - started) * 1000, 3)
 
     stopped_early = stop.is_set() or any(outcome is None for outcome in outcomes)
-    if stopped_early:
-        for index, outcome in enumerate(outcomes):
-            if outcome is None:
-                outcomes[index] = Outcome(
+    final_outcomes: list[Outcome] = []
+    for index, outcome in enumerate(outcomes):
+        if outcome is None:
+            final_outcomes.append(
+                Outcome(
                     index=index,
                     item=work[index],
                     ok=False,
                     error={"type": "Skipped", "message": "not run: the batch stopped early"},
                     attempts=0,
                 )
+            )
+        else:
+            final_outcomes.append(outcome)
     return Report(
-        outcomes=list(outcomes),
+        outcomes=final_outcomes,
         duration_ms=duration_ms,
         concurrency=concurrency,
         stopped_early=stopped_early,
     )
+
+
+def _trim_output(data: str | bytes | None, limit: int) -> str:
+    if data is None or limit == 0:
+        return ""
+    text = data.decode("utf-8", errors="replace") if isinstance(data, bytes) else data
+    return text[-limit:]
 
 
 def run_commands(
@@ -259,6 +313,7 @@ def run_commands(
     timeout: float | None = None,
     capture_limit: int = 4000,
     retries: int = 0,
+    backoff: float = 0.0,
     fail_fast: bool = False,
     max_failures: int | None = None,
     on_event: Callable[[Event], None] | None = None,
@@ -266,37 +321,65 @@ def run_commands(
     """Run argv lists in parallel and report exit codes, stdout and stderr.
 
     A non-zero exit is a failed item, not an exception: the captured output stays
-    on the outcome so the report says why it failed.
+    on the outcome so the report says why it failed. Failures trigger retries,
+    backoff, ``fail_fast``, ``max_failures`` and progress events just like
+    exceptions in :func:`map_items`.
     """
     import subprocess
 
+    if capture_limit < 0:
+        raise ValueError("capture_limit cannot be negative")
+    if timeout is not None and (not math.isfinite(timeout) or timeout <= 0):
+        raise ValueError("timeout must be a positive finite number")
+
     def run(command: Sequence[str]) -> dict[str, Any]:
         argv = list(command)
-        completed = subprocess.run(
-            argv, capture_output=True, text=True, timeout=timeout, check=False
-        )
-        return {
+        if not argv:
+            raise ValueError("command must not be empty")
+        try:
+            completed = subprocess.run(
+                argv,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=timeout,
+                check=False,
+            )
+        except subprocess.TimeoutExpired as exc:
+            result = {
+                "command": argv,
+                "returncode": None,
+                "stdout": _trim_output(exc.stdout, capture_limit),
+                "stderr": _trim_output(exc.stderr, capture_limit),
+            }
+            raise _OutcomeFailure(
+                result,
+                "TimeoutExpired",
+                f"timed out after {timeout}s: {' '.join(argv)}",
+            ) from exc
+
+        result = {
             "command": argv,
             "returncode": completed.returncode,
-            "stdout": completed.stdout[-capture_limit:],
-            "stderr": completed.stderr[-capture_limit:],
+            "stdout": _trim_output(completed.stdout, capture_limit),
+            "stderr": _trim_output(completed.stderr, capture_limit),
         }
+        if completed.returncode != 0:
+            raise _OutcomeFailure(
+                result,
+                "CommandFailed",
+                f"exited {completed.returncode}: {' '.join(argv)}",
+            )
+        return result
 
-    report = map_items(
+    return map_items(
         run,
         commands,
         concurrency=concurrency,
         retries=retries,
+        backoff=backoff,
         fail_fast=fail_fast,
         max_failures=max_failures,
         on_event=on_event,
     )
-    for outcome in report.outcomes:
-        if outcome.ok and isinstance(outcome.value, dict) and outcome.value.get("returncode") != 0:
-            outcome.ok = False
-            command = " ".join(outcome.value["command"])
-            outcome.error = {
-                "type": "CommandFailed",
-                "message": f"exited {outcome.value['returncode']}: {command}",
-            }
-    return report
