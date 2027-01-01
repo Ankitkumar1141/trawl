@@ -1,0 +1,16 @@
+name: Feature request
+description: Something trawl should do and does not
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What does your batch job need that trawl cannot express today?
+    validations:
+      required: true
+  - type: textarea
+    id: shape
+    attributes:
+      label: What it could look like
+      description: An argument, a report field, a CLI flag. Rough is fine.

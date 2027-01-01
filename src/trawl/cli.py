@@ -262,7 +262,7 @@ def _finish(report: Report, args: argparse.Namespace) -> int:
     if args.json:
         print(encoded)
     else:
-        done = report.total - len(report.failures)
+        done = payload["succeeded"]
         print(f"{done}/{report.total} ok in {report.duration_ms:.0f} ms", file=sys.stderr)
         for outcome in report.failures:
             detail = outcome.error or {}

@@ -106,7 +106,7 @@ def test_max_failures_stops_the_batch_without_counting_skipped():
         raise RuntimeError(f"failed {value}")
 
     report = map_items(task, list(range(10)), concurrency=1, max_failures=2)
-    assert len(report.failures) == 10
+    assert len(report.failures) == 2
     assert len(report.skipped) == 8
     assert report.stopped_early
 
@@ -226,3 +226,62 @@ def test_on_event_is_serialized_across_threads():
 
     map_items(lambda x: x, range(8), concurrency=4, on_event=handler)
     assert overlaps == 0
+
+
+def test_fail_fast_separates_failures_from_skipped_items():
+    def task(value):
+        if value == 1:
+            raise RuntimeError("broken")
+        return value
+
+    report = map_items(task, range(4), concurrency=1, fail_fast=True)
+    assert [o.index for o in report.failures] == [1]
+    assert [o.index for o in report.skipped] == [2, 3]
+    data = report.to_dict()
+    assert (data["succeeded"], data["failed"], data["skipped"]) == (1, 1, 2)
+    with pytest.raises(AggregateError, match="2 skipped") as caught:
+        report.raise_if_failed()
+    assert caught.value.outcomes == report.failures
+
+
+def test_user_exception_named_skipped_is_an_attempted_failure():
+    class Skipped(Exception):
+        pass
+
+    def task(value):
+        raise Skipped("attempted")
+
+    report = map_items(task, [1])
+    assert report.failures == report.outcomes
+    assert not report.skipped
+
+
+@pytest.mark.parametrize("limit", [0, 3, 6, 10])
+@pytest.mark.parametrize("exit_code", [0, 3])
+def test_run_commands_reports_capture_truncation(limit, exit_code):
+    script = (
+        "import sys; sys.stdout.write('abcdef'); sys.stderr.write('xy'); "
+        f"sys.exit({exit_code})"
+    )
+    report = run_commands([[sys.executable, "-c", script]], capture_limit=limit)
+    value = report.outcomes[0].value
+    for stream, full in (("stdout", "abcdef"), ("stderr", "xy")):
+        assert value[stream] == (full[-limit:] if limit else "")
+        assert value[f"{stream}_chars"] == len(full)
+        assert value[f"{stream}_truncated"] is (len(full) > limit)
+
+
+def test_run_commands_reports_partial_timeout_truncation():
+    script = "import sys,time; sys.stdout.write('abcdef'); sys.stdout.flush(); time.sleep(5)"
+    report = run_commands(
+        [[sys.executable, "-c", script]],
+        capture_limit=3,
+        timeout=0.5,
+    )
+    outcome = report.outcomes[0]
+    assert outcome.error["type"] == "TimeoutExpired"
+    assert outcome.value["stdout"] == "def"
+    assert outcome.value["stdout_chars"] == 6
+    assert outcome.value["stdout_truncated"] is True
+    assert outcome.value["stderr_chars"] == 0
+    assert outcome.value["stderr_truncated"] is False

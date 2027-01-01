@@ -225,3 +225,12 @@ def test_fan_reports_search_root_for_unresolved_functions(tmp_path):
         assert str(root.resolve()) in result.stderr
         assert "Traceback" not in result.stderr
         assert len(result.stderr.splitlines()) == 1
+def test_fail_fast_summary_does_not_count_skips_as_successes(tmp_path):
+    result = run(
+        "xargs", "--input", "-", "--concurrency", "1", "--fail-fast", "--quiet",
+        "--", sys.executable, "-c", "import sys; sys.exit(1)", "{}",
+        cwd=project(tmp_path), stdin_text="a\nb\nc\n",
+    )
+    assert result.returncode == 1
+    assert "0/3 ok" in result.stderr
+    assert "Skipped:" not in result.stderr

@@ -54,6 +54,26 @@ def test_ui_serves_assets_with_security_headers(ui_url):
             assert resp.read()
 
 
+@pytest.mark.parametrize("path", ["/", "/styles.css", "/app.js", "/api/meta"])
+def test_ui_head_matches_get_without_body(ui_url, path):
+    with urllib.request.urlopen(f"{ui_url}{path}", timeout=5) as got:
+        expected = got.read()
+        get_type = got.headers["Content-Type"]
+    head = urllib.request.Request(f"{ui_url}{path}", method="HEAD")
+    with urllib.request.urlopen(head, timeout=5) as resp:
+        assert resp.status == 200
+        assert resp.headers["Content-Type"] == get_type
+        assert int(resp.headers["Content-Length"]) == len(expected)
+        assert resp.read() == b""
+
+
+def test_ui_head_unknown_path_is_404(ui_url):
+    head = urllib.request.Request(f"{ui_url}/nope", method="HEAD")
+    with pytest.raises(urllib.error.HTTPError) as err:
+        urllib.request.urlopen(head, timeout=5)
+    assert err.value.code == 404
+
+
 def test_ui_meta_endpoint(ui_url):
     with urllib.request.urlopen(f"{ui_url}/api/meta", timeout=5) as resp:
         data = json.loads(resp.read().decode("utf-8"))
@@ -106,3 +126,35 @@ def test_ui_run_rejects_invalid_requests(ui_url):
     with pytest.raises(urllib.error.HTTPError) as caught:
         urllib.request.urlopen(req, timeout=5)
     assert caught.value.code == 400
+
+
+def test_idle_stream_sends_heartbeats_before_report(ui_url, monkeypatch):
+    from trawl import ui
+
+    release = threading.Event()
+    original = ui.map_items
+
+    def paused_batch(*args, **kwargs):
+        release.wait(timeout=3)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(ui, "map_items", paused_batch)
+    monkeypatch.setattr(ui, "SSE_HEARTBEAT_SECONDS", 0.02)
+    req = urllib.request.Request(
+        f"{ui_url}/api/run",
+        data=json.dumps({"preset": "checksums", "items": ["a"]}).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        try:
+            assert resp.readline() == b"event: meta\n"
+            assert resp.readline().startswith(b"data: ")
+            assert resp.readline() == b"\n"
+            for _ in range(2):
+                assert resp.readline() == b": keep-alive\n"
+                assert resp.readline() == b"\n"
+        finally:
+            release.set()
+        events = _parse_sse(resp.read().decode())
+    assert [name for name, _ in events[-2:]] == ["report", "done"]
+    assert events[-2][1]["ok"] is True

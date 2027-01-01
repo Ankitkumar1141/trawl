@@ -2,6 +2,13 @@
 
 # trawl
 
+**Fan-out is the difference between a batch job that takes twenty minutes and one that takes two and a half, and the results still come back in input order.** In the repo's own benchmark, 100 tasks of 0.2 s each went from **20.3 s at concurrency 1 to 2.7 s at concurrency 8** (about 7.5x), same machine, same command.
+
+```console
+pip install trawl-batch
+trawl xargs --input urls.txt --concurrency 8 --timeout 30 -- curl -sO {}
+```
+
 **Bounded parallel fan-out for batch jobs — with per-task timeouts, reproducible retries, ordered results, a structured JSON report, and an interactive web UI.**
 
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab?logo=python&logoColor=white)
@@ -15,7 +22,7 @@
 
 ---
 
-![trawl interactive live runner showing a completed batch with concurrency timeline and ordered outcomes](docs/ui-runner.png)
+![trawl interactive live runner showing a completed batch with concurrency timeline and ordered outcomes](https://raw.githubusercontent.com/Tuhin-SnapD/trawl/main/docs/ui-runner.png)
 
 `xargs` fires every line at once. `GNU parallel` brings its own syntax and streams raw stdout. **`trawl`** is the small, dependency-free tool for code, scripts, and CI pipelines that need answers as **structured data**:
 
@@ -44,7 +51,7 @@ It binds to `http://127.0.0.1:8765/` by default (no external services, no npm bu
 - **Live code generator** — copies the exact Python API, `trawl xargs`, or `trawl fan` command matching your current sliders.
 - **Dark & light themes** — with strict Content Security Policy headers and zero arbitrary command execution over HTTP.
 
-![trawl UI overview showing hero, core guarantees, and clickable execution pipeline diagram](docs/ui-overview.png)
+![trawl UI overview showing hero, core guarantees, and clickable execution pipeline diagram](https://raw.githubusercontent.com/Tuhin-SnapD/trawl/main/docs/ui-overview.png)
 
 | Flag | Default | Description |
 | --- | --- | --- |
@@ -214,6 +221,7 @@ for outcome in report.failures:
 ```
 
 - Non-zero exit codes are recorded as `CommandFailed` outcomes with `command`, `returncode`, `stdout`, and `stderr` preserved on `outcome.value`.
+- Each captured stream includes `stdout_chars` / `stderr_chars` (decoded characters before trimming) and `stdout_truncated` / `stderr_truncated` (whether any characters were discarded), including on timeout.
 - Failures from non-zero exits trigger `retries`, `backoff`, `fail_fast`, `max_failures`, and `retry`/`fail`/`finish` progress events identically to exceptions in `map_items`.
 - `TimeoutExpired` kills the child process via `subprocess.run` and preserves any captured partial output.
 - Subprocess output is decoded with `encoding="utf-8", errors="replace"` for consistent cross-platform behavior on Windows, macOS, and Linux.
@@ -401,4 +409,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/Tuhin-SnapD/trawl/blob/main/LICENSE).
