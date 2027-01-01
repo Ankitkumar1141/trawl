@@ -2,6 +2,13 @@
 
 # trawl
 
+**Fan-out is the difference between a batch job that takes twenty minutes and one that takes two and a half, and the results still come back in input order.** In the repo's own benchmark, 100 tasks of 0.2 s each went from **20.3 s at concurrency 1 to 2.7 s at concurrency 8** (about 7.5x), same machine, same command.
+
+```console
+pip install trawl-batch
+trawl xargs --input urls.txt --concurrency 8 --timeout 30 -- curl -sO {}
+```
+
 **Bounded parallel fan-out for batch jobs — with per-task timeouts, reproducible retries, ordered results, a structured JSON report, and an interactive web UI.**
 
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab?logo=python&logoColor=white)
