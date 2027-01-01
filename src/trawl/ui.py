@@ -28,6 +28,7 @@ MAX_RETRIES = 5
 MAX_BACKOFF = 2.0
 MAX_TIMEOUT = 10.0
 MAX_ACTIVE_RUNS = 2
+SSE_HEARTBEAT_SECONDS = 15
 
 STATIC_FILES: dict[str, tuple[str, str]] = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -652,7 +653,12 @@ class _TrawlUIHandler(BaseHTTPRequestHandler):
 
         try:
             while True:
-                item = outbox.get()
+                try:
+                    item = outbox.get(timeout=SSE_HEARTBEAT_SECONDS)
+                except queue.Empty:
+                    self.wfile.write(b": keep-alive\n\n")
+                    self.wfile.flush()
+                    continue
                 if item is None:
                     self.wfile.write(_format_sse("done", {"ok": True}))
                     self.wfile.flush()
