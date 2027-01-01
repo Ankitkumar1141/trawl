@@ -303,11 +303,13 @@ def map_items(
     )
 
 
-def _trim_output(data: str | bytes | None, limit: int) -> str:
-    if data is None or limit == 0:
-        return ""
-    text = data.decode("utf-8", errors="replace") if isinstance(data, bytes) else data
-    return text[-limit:]
+def _capture_output(stream: str, data: str | bytes | None, limit: int) -> dict[str, Any]:
+    text = data.decode("utf-8", errors="replace") if isinstance(data, bytes) else (data or "")
+    return {
+        stream: text[-limit:] if limit else "",
+        f"{stream}_chars": len(text),
+        f"{stream}_truncated": len(text) > limit,
+    }
 
 
 def run_commands(
@@ -354,8 +356,8 @@ def run_commands(
             result = {
                 "command": argv,
                 "returncode": None,
-                "stdout": _trim_output(exc.stdout, capture_limit),
-                "stderr": _trim_output(exc.stderr, capture_limit),
+                **_capture_output("stdout", exc.stdout, capture_limit),
+                **_capture_output("stderr", exc.stderr, capture_limit),
             }
             raise _OutcomeFailure(
                 result,
@@ -366,8 +368,8 @@ def run_commands(
         result = {
             "command": argv,
             "returncode": completed.returncode,
-            "stdout": _trim_output(completed.stdout, capture_limit),
-            "stderr": _trim_output(completed.stderr, capture_limit),
+            **_capture_output("stdout", completed.stdout, capture_limit),
+            **_capture_output("stderr", completed.stderr, capture_limit),
         }
         if completed.returncode != 0:
             raise _OutcomeFailure(
