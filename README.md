@@ -2,8 +2,6 @@
 
 # trawl
 
-[![ci](https://github.com/Tuhin-SnapD/trawl/actions/workflows/ci.yml/badge.svg)](https://github.com/Tuhin-SnapD/trawl/actions/workflows/ci.yml) · [![issues](https://img.shields.io/github/issues/Tuhin-SnapD/trawl)](https://github.com/Tuhin-SnapD/trawl/issues) · [![license](https://img.shields.io/github/license/Tuhin-SnapD/trawl)](https://github.com/Tuhin-SnapD/trawl/blob/main/LICENSE)
-
 **Bounded parallel fan-out for batch jobs — with per-task timeouts, reproducible retries, ordered results, a structured JSON report, and an interactive web UI.**
 
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-3776ab?logo=python&logoColor=white)
@@ -55,6 +53,35 @@ It binds to `http://127.0.0.1:8765/` by default (no external services, no npm bu
 | `--no-open` | `false` | Do not open a browser tab automatically |
 
 ---
+
+## A run it actually did
+
+`github-maintenance` collects health for every eligible repository in its inventory: Actions status,
+open alerts, dependency state, one small burst of API calls per repository. It did that in a list
+comprehension, so a slow repository held up every one after it and a single exception threw away the
+whole collection.
+
+The collector now maps the inventory through `map_items` — four at a time, one retry each, 120
+seconds per repository, results in inventory order:
+
+```console
+$ python scripts/collect_health.py --concurrency 1
+Collected health for 17 of 17 public repositories in 26385 ms at concurrency 1
+$ python scripts/collect_health.py --concurrency 4
+Collected health for 17 of 17 public repositories in 7964 ms at concurrency 4
+```
+
+Same inventory, same payload: the two runs produced identical records for all 17 repositories, in the
+same order, differing only in each repository's `last_health_check` timestamp. 26.4 s became 8.0 s,
+which is what you get when the work is waiting on HTTP rather than on a CPU.
+
+The part that mattered more than the time: a repository that fails is now named in the run log and
+the rest still land, and the run refuses to publish only when more than half of them failed. Before,
+the first exception was the end of the run.
+
+What it does not do: threads, not processes. This batch is I/O-bound, which is the case `trawl` is
+built for; a batch that is bound by Python's CPU will not speed up this way, and the report will
+still be the reason to use it.
 
 ## Install
 
@@ -371,10 +398,6 @@ python examples/checksum_batch.py examples
 CI runs `ruff check .` and `pytest` across Python 3.10 through 3.13. The test suite runs cleanly on Windows, macOS, and Linux.
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
-
-## Where to start
-
-New here? The [good first issues](https://github.com/Tuhin-SnapD/trawl/labels/good%20first%20issue) are each scoped to one file, and [CONTRIBUTING.md](CONTRIBUTING.md) has the two commands CI runs. Anything that looks wrong is worth an issue; the format in the existing ones (what happens, how to reproduce it, what you expected) makes it easy to act on.
 
 ## License
 
